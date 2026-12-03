@@ -282,6 +282,11 @@ function setAdminContent(html,preserveFilter){
   button.style.cssText=S.characterStyle(button.dataset.filter||'すべて',db.colors);
  });
 }
+function bindAdminCardActions(root){
+ $('[data-edit]',root).forEach(b=>b.onclick=()=>{const [type,id]=b.dataset.edit.split(':');openForm(type,id);});
+ $('[data-remove]',root).forEach(b=>b.onclick=()=>{const [type,id]=b.dataset.remove.split(':');remove(type,id);});
+ $('[data-view-image]',root).forEach(b=>b.onclick=()=>{const x=db.cards.find(x=>x.id===b.dataset.viewImage);if(x?.image_url)showImage(x.image_url);});
+}
 function draw(preserveFilter=false){if(!token)return;S.theme(filter,db.colors);$('#admin-title').textContent=mode==='cards'?'フレカ管理':memoTab==='colors'?'カラー設定':'フレカ印刷メモ';
  $('#site-d-header-add')?.classList.toggle('hidden',mode!=='cards');
  $$('[data-menu-screen]').forEach(b=>b.classList.toggle('selected',b.dataset.menuScreen===(mode==='cards'?'cards':memoTab==='colors'?'colors':'plans')));
@@ -289,7 +294,23 @@ function draw(preserveFilter=false){if(!token)return;S.theme(filter,db.colors);$
  $$('[data-tab]').forEach(b=>b.onclick=()=>{memoTab=b.dataset.tab;filter='';q='';draw();});
  const input=$('#search');if(input){
    let composing=false;
-   const commit=()=>{const val=input.value;if(q===val)return;q=val;const caret=input.selectionStart??val.length;draw();const fresh=$('#search');if(fresh){fresh.focus({preventScroll:true});try{fresh.setSelectionRange(caret,caret)}catch(_){}}};
+   const commit=()=>{
+    if(!input.isConnected)return;
+    const val=input.value;if(q===val)return;q=val;
+    if(mode==='cards'){
+     const host=$('#admin-content'),grid=host.querySelector('.admin-card-grid');
+     const template=document.createElement('template');template.innerHTML=renderCards();
+     const next=template.content.querySelector('.admin-card-grid');
+     const note=template.content.querySelector('.section-head .note');
+     if(grid&&next){
+      grid.replaceChildren(...next.childNodes);
+      const count=host.querySelector('.section-head .note');if(count&&note)count.textContent=note.textContent;
+      bindAdminCardActions(grid);return;
+     }
+    }
+    const caret=input.selectionStart??val.length;draw();const fresh=$('#search');
+    if(fresh){fresh.focus({preventScroll:true});try{fresh.setSelectionRange(caret,caret)}catch(_){}}
+   };
    input.addEventListener('compositionstart',()=>{composing=true;});
    input.addEventListener('compositionend',()=>{composing=false;requestAnimationFrame(commit);});
    input.addEventListener('input',e=>{if(composing||e.isComposing)return;commit();});
