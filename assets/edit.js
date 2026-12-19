@@ -1,11 +1,7 @@
 (()=>{'use strict';const S=window.SiteD,{$,$$,esc,norm,api,toast,chars,DEFAULT_COLORS,cleanColor,cardImage,uuid}=S;
-// PC only: keep the mobile upload path and original image bytes unchanged.
+// Keep image bytes unchanged; cap parallel requests to limit mobile memory usage.
 const desktopCardUpload=()=>matchMedia('(min-width:700px) and (any-pointer:fine)').matches;
-async function runCardUploadQueue(rows,upload,progress){
- if(!desktopCardUpload()){
-  for(const [index,row] of rows.entries()){progress(index+1,rows.length);await upload(row);}
-  return;
- }
+async function runCardUploadQueue(rows,upload,progress,limit=desktopCardUpload()?3:2){
  if(!rows.length)return;
  let next=0,done=0,failed=false,firstError;
  progress(0,rows.length);
@@ -13,13 +9,12 @@ async function runCardUploadQueue(rows,upload,progress){
   while(!failed){
    const index=next++;
    if(index>=rows.length)return;
-   try{await upload(rows[index]);progress(++done,rows.length);}
+   try{await upload(rows[index],index);progress(++done,rows.length);}
    catch(error){if(!failed){failed=true;firstError=error;}}
   }
  };
- // Three independent image requests maximum; wait for in-flight requests
- // before saving metadata or surfacing an error.
- await Promise.all(Array.from({length:Math.min(3,rows.length)},worker));
+ // Drain in-flight requests before saving metadata or surfacing an error.
+ await Promise.all(Array.from({length:Math.min(limit,rows.length)},worker));
  if(failed)throw firstError;
 }
 let db=S.base(),token='',mode='cards',memoTab='owned',filter='',q='',editing=null,imgBuffer='',busy=false;
@@ -454,7 +449,7 @@ function openCardForm(id=''){
  $('#dialog-host').innerHTML=`<div class="dialog-shade" id="dialog-shade"><section class="dialog card-entry-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><div class="row between dialog-heading"><h2 id="dialog-title">${single?'フレカを編集':'フレカを追加'}</h2><button class="dialog-x" id="dialog-close" type="button" aria-label="閉じる">×</button></div><form id="card-form"><div class="card-upload-zone" id="upload-zone" role="button" tabindex="0"><span class="upload-symbol">＋</span><strong>画像を選択</strong><span class="upload-hint">またはここにドロップ</span></div>${fileInput}${urlMode}<div id="upload-entries" class="upload-entries"></div><div class="dialog-actions ${single?'':'hidden'}" id="card-submit-actions"><button class="btn primary" type="submit">保存</button></div></form></section></div>`;
  const root=$('#dialog-host');
  const paint=()=>{
-  $('#upload-entries').innerHTML=entries.map((row,i)=>`<div class="upload-entry" data-entry="${esc(row.key)}"><div class="upload-thumb">${row.image?`<img src="${esc(row.image)}" alt="画像プレビュー"${desktopCardUpload()?' loading="lazy" decoding="async"':''}>`:'<span>画像なし</span>'}</div><div class="upload-fields"><input data-code="${esc(row.key)}" maxlength="120" aria-label="${i+1}件目のコーデ名" placeholder="コーデ名" value="${esc(row.code)}" required><select data-chara="${esc(row.key)}" aria-label="${i+1}件目のマイキャラ">${chars.map(c=>`<option value="${esc(c)}" ${c===row.chara?'selected':''}>${esc(c)}</option>`).join('')}</select></div>${!single&&entries.length>1?`<button type="button" data-remove-entry="${esc(row.key)}" class="upload-remove" aria-label="${i+1}件目を削除">×</button>`:''}</div>`).join('');
+  $('#upload-entries').innerHTML=entries.map((row,i)=>`<div class="upload-entry" data-entry="${esc(row.key)}"><div class="upload-thumb">${row.image?`<img src="${esc(row.image)}" alt="画像プレビュー" loading="lazy" decoding="async">`:'<span>画像なし</span>'}</div><div class="upload-fields"><input data-code="${esc(row.key)}" maxlength="120" aria-label="${i+1}件目のコーデ名" placeholder="コーデ名" value="${esc(row.code)}" required><select data-chara="${esc(row.key)}" aria-label="${i+1}件目のマイキャラ">${chars.map(c=>`<option value="${esc(c)}" ${c===row.chara?'selected':''}>${esc(c)}</option>`).join('')}</select></div>${!single&&entries.length>1?`<button type="button" data-remove-entry="${esc(row.key)}" class="upload-remove" aria-label="${i+1}件目を削除">×</button>`:''}</div>`).join('');
   $('#card-submit-actions').classList.toggle('hidden',entries.length===0);
   $$('[data-code]',root).forEach(el=>el.addEventListener('input',()=>{const row=entries.find(x=>x.key===el.dataset.code);if(row)row.code=el.value;}));
   $$('[data-chara]',root).forEach(el=>el.addEventListener('change',()=>{const row=entries.find(x=>x.key===el.dataset.chara);if(row)row.chara=el.value;}));
