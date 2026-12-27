@@ -233,15 +233,17 @@ function updateOfflineStatus(s=offline?.stats()){
 }
 // Sort only the public list by the original registration date. Unknown dates
 // stay at the end in source order; edits never change registration order.
-function newestRegisteredCards(rows){
+function newestRegisteredCards(rows,alreadyNewestFirst=false){
+ // Prefer registration time; legacy GAS rows may only expose an update time.
  return rows.map((card,index)=>{
-  const time=Date.parse(card.created_at||'');
-  return {card,index,time:Number.isFinite(time)?time:-Infinity};
- }).sort((a,b)=>a.time===b.time?a.index-b.index:b.time-a.time).map(entry=>entry.card);
+  const created=Date.parse(card.created_at||'');
+  const updated=Date.parse(card.updated_at||'');
+  return {card,index,time:Number.isFinite(created)?created:Number.isFinite(updated)?updated:-Infinity};
+ }).sort((a,b)=>a.time===b.time?(alreadyNewestFirst?a.index-b.index:b.index-a.index):b.time-a.time).map(entry=>entry.card);
 }
-function normalizePublicCards(rows){return newestRegisteredCards(rows.filter(x=>x&&typeof x.code==='string'&&x.visible!==false&&x.hidden!==true));}
-function applyData(d){
- const next=normalizePublicCards(Array.isArray(d.cards)?d.cards:[]);
+function normalizePublicCards(rows,alreadyNewestFirst=false){return newestRegisteredCards(rows.filter(x=>x&&typeof x.code==='string'&&x.visible!==false&&x.hidden!==true),alreadyNewestFirst);}
+function applyData(d,alreadyNewestFirst=false){
+ const next=normalizePublicCards(Array.isArray(d.cards)?d.cards:[],alreadyNewestFirst);
  const changed=JSON.stringify(cards)!==JSON.stringify(next);
  cards=next;
  if(d.colors&&typeof d.colors==='object'){
@@ -287,7 +289,7 @@ if(offline){
  void offline.register().catch(()=>{});
  cached=await offline.read();updateOfflineStatus();
  navigator.serviceWorker?.addEventListener('controllerchange',()=>{if(offline.stats().enabled)render();});
- if(cached)applyData(cached);
+ if(cached)applyData(cached,true);
 }
 const ok=await refreshOnline();
 if(!ok&&!cached){
